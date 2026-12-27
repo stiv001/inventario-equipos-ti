@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Inventario de equipos de TI</title>
+  <style>
+    body { font-family: "Segoe UI", system-ui, sans-serif; margin: 0; background: #f1f5f9; color: #0f172a; }
+    main { max-width: 900px; margin: 32px auto; padding: 0 16px; }
+    h1 { margin-bottom: 4px; }
+    .resumen { display: flex; gap: 12px; margin: 16px 0; flex-wrap: wrap; }
+    .tarjeta { background: #fff; border-radius: 12px; padding: 12px 16px; box-shadow: 0 1px 3px #0001; min-width: 140px; }
+    .tarjeta b { display: block; font-size: 1.6rem; }
+    table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 12px; overflow: hidden; box-shadow: 0 1px 3px #0001; }
+    th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid #e2e8f0; }
+    th { background: #0f172a; color: #fff; font-weight: 600; }
+    * { box-sizing: border-box; }
+    form { display: grid; grid-template-columns: repeat(4, 1fr) auto; gap: 8px; margin: 16px 0; }
+    input, select, button { min-width: 0; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; }
+    button { background: #2563eb; color: #fff; border: 0; cursor: pointer; }
+    .error { color: #b91c1c; min-height: 1.2em; }
+    .tabla { overflow-x: auto; }
+    @media (max-width: 700px) { form { grid-template-columns: 1fr 1fr; } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Inventario de equipos de TI</h1>
+    <p>Registra los equipos y cambia su estado desde la tabla.</p>
+    <div class="resumen" id="resumen"></div>
+
+    <form id="formulario">
+      <input name="nombre" placeholder="Nombre" aria-label="Nombre" maxlength="100" required />
+      <input name="marca" placeholder="Marca" aria-label="Marca" maxlength="100" required />
+      <input name="modelo" placeholder="Modelo" aria-label="Modelo" maxlength="100" required />
+      <select name="estado" aria-label="Estado"></select>
+      <button>Agregar</button>
+    </form>
+    <p class="error" id="error" role="alert"></p>
+
+    <div class="tabla"><table>
+      <thead><tr><th>#</th><th>Nombre</th><th>Marca</th><th>Modelo</th><th>Estado</th></tr></thead>
+      <tbody id="tabla"></tbody>
+    </table></div>
+  </main>
+
+  <script>
+    const ESTADOS = {{ estados | tojson }};
+    const opciones = (actual) => ESTADOS.map((e) => `<option ${e === actual ? 'selected' : ''}>${e}</option>`).join('');
+    const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    document.querySelector('[name=estado]').innerHTML = opciones('Operativo');
+
+    // Llama a la API; si algo falla muestra el mensaje y devuelve null
+    async function api(ruta, metodo = 'GET', datos) {
+      const aviso = document.getElementById('error');
+      try {
+        const r = await fetch(ruta, {
+          method: metodo,
+          headers: datos && { 'Content-Type': 'application/json' },
+          body: datos && JSON.stringify(datos),
+        });
+        const cuerpo = await r.json();
+        aviso.textContent = r.ok ? '' : cuerpo.error;
+        return r.ok ? cuerpo : null;
+      } catch {
+        aviso.textContent = 'No se pudo conectar con el servidor.';
+        return null;
+      }
+    }
+
+    async function cargar() {
+      const equipos = await api('/api/equipos');
+      if (!equipos) return;
+      document.getElementById('tabla').innerHTML = equipos.map((e) => `
+        <tr><td>${e.id}</td><td>${esc(e.nombre)}</td><td>${esc(e.marca)}</td><td>${esc(e.modelo)}</td>
+        <td><select data-id="${e.id}" aria-label="Estado de ${esc(e.nombre)}">${opciones(e.estado)}</select></td></tr>`).join('');
+      const cuenta = (estado) => equipos.filter((e) => e.estado === estado).length;
+      document.getElementById('resumen').innerHTML =
+        `<div class="tarjeta">Total<b>${equipos.length}</b></div>` +
+        ESTADOS.map((e) => `<div class="tarjeta">${e}<b>${cuenta(e)}</b></div>`).join('');
+    }
+
+    document.getElementById('tabla').addEventListener('change', async (ev) => {
+      const ok = await api(`/api/equipos/${ev.target.dataset.id}`, 'PATCH', { estado: ev.target.value });
+      if (ok) cargar();
+    });
+
+    document.getElementById('formulario').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const formulario = ev.target;
+      if (await api('/api/equipos', 'POST', Object.fromEntries(new FormData(formulario)))) {
+        formulario.reset();
+        cargar();
+      }
+    });
+
+    cargar();
+  </script>
+</body>
+</html>
